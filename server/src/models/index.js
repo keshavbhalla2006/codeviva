@@ -92,17 +92,25 @@ const Response = sequelize.define('Response', {
 });
 
 // ---------- Assessment ----------
-const Assessment = sequelize.define('Assessment', {
-  overall_score: { type: DataTypes.FLOAT },
-  summary: { type: DataTypes.TEXT },
-  strengths: { type: DataTypes.JSON },
-  weak_areas: { type: DataTypes.JSON },
-  flags: { type: DataTypes.JSON }, // items for instructor review
-});
+const Assessment = sequelize.define(
+  'Assessment',
+  {
+    viva_session_id: { type: DataTypes.INTEGER, allowNull: false },
+    status: { type: DataTypes.ENUM('pending', 'ready', 'failed'), allowNull: false, defaultValue: 'pending' },
+    error: { type: DataTypes.STRING(500) }, // why report generation failed, if it did
+    overall_score: { type: DataTypes.FLOAT },
+    summary: { type: DataTypes.TEXT },
+    strengths: { type: DataTypes.JSON },
+    weak_areas: { type: DataTypes.JSON },
+    flags: { type: DataTypes.JSON }, // items for instructor review
+  },
+  // One assessment per viva session
+  { indexes: [{ unique: true, fields: ['viva_session_id'] }] }
+);
 
 const EvaluationEvidence = sequelize.define('EvaluationEvidence', {
   dimension: { type: DataTypes.STRING(60), allowNull: false },
-  score: { type: DataTypes.FLOAT, allowNull: false }, // per-dimension score (0..1)
+  score: { type: DataTypes.FLOAT }, // per-dimension score (0..1); null = not assessed, // per-dimension score (0..1)
   evidence_text: { type: DataTypes.TEXT },
   execution_match: { type: DataTypes.BOOLEAN },
 });
