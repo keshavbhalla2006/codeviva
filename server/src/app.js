@@ -20,6 +20,7 @@ app.use('/api/assignments', require('./routes/assignment.routes'));
 app.use('/api/submissions', require('./routes/submission.routes'));
 
 app.use('/api/viva', require('./routes/viva.routes'));
+app.use('/api/reports', require('./routes/report.routes'));
 
 app.use((req, res) => res.status(404).json({ message: 'Not found' }));
 
