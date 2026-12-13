@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Atkinson Hyperlegible", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, "Times New Roman", serif;
+
+  --color-ink: #1c2540;
+  --color-ink-soft: #566079;
+  --color-paper: #f3f5f9;
+  --color-surface: #ffffff;
+  --color-rule: #d6dce7;
+
+  --color-tick: #0f766e;
+  --color-tick-dark: #0b5a54;
+  --color-tick-wash: #e2f2f0;
+
+  --color-flag: #92560a;
+  --color-flag-wash: #fbf0dc;
+
+  --color-error: #b42318;
+  --color-error-wash: #fdecea;
+
+  --color-info: #274c9a;
+  --color-info-wash: #e6edfb;
+}
+
+html {
+  background: var(--color-paper);
+}
+
+body {
+  margin: 0;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-serif);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-tick);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
