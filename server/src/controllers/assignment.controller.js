@@ -1,4 +1,4 @@
-const { Assignment, Submission, User } = require('../models');
+const { Assignment, Submission, User, VivaSession, Assessment } = require('../models');
 const { parseId } = require('../utils/validate');
 
 const LANGUAGES = ['java', 'javascript', 'python', 'cpp', 'c'];
@@ -177,16 +177,42 @@ exports.update = async (req, res, next) => {
 };
 
 // Instructor: everyone who submitted to one of their assignments (no code content in the list)
+// Instructor: everyone who submitted to one of their assignments, with viva and report status (no code content)
 exports.listSubmissions = async (req, res, next) => {
   try {
     const assignment = await loadOwnedAssignment(req, res);
     if (!assignment) return;
 
-    const submissions = await Submission.findAll({
+    const rows = await Submission.findAll({
       where: { assignment_id: assignment.id },
       attributes: ['id', 'student_id', 'status', 'test_pass_rate', 'createdAt', 'updatedAt'],
-      include: [{ model: User, as: 'student', attributes: ['id', 'name', 'email'] }],
+      include: [
+        { model: User, as: 'student', attributes: ['id', 'name', 'email'] },
+        {
+          model: VivaSession,
+          required: false,
+          attributes: ['id', 'status', 'completed_at'],
+          include: [{ model: Assessment, required: false, attributes: ['status', 'overall_score', 'flags'] }],
+        },
+      ],
       order: [['createdAt', 'ASC']],
+    });
+
+    const submissions = rows.map((row) => {
+      const json = row.toJSON();
+      const v = json.VivaSessions && json.VivaSessions[0];
+      delete json.VivaSessions;
+      json.viva = v
+        ? {
+            session_id: v.id,
+            status: v.status,
+            completed_at: v.completed_at,
+            report_status: v.Assessment ? v.Assessment.status : null,
+            overall_score: v.Assessment ? v.Assessment.overall_score : null,
+            flag_count: v.Assessment && Array.isArray(v.Assessment.flags) ? v.Assessment.flags.length : 0,
+          }
+        : null;
+      return json;
     });
     res.json({ assignment: { id: assignment.id, title: assignment.title }, submissions });
   } catch (err) {

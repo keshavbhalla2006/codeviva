@@ -1,8 +1,9 @@
 const { Op, UniqueConstraintError } = require('sequelize');
-const { sequelize, Assignment, Submission, VivaSession, Question, Response } = require('../models');
+const { sequelize, Assignment, Submission, VivaSession, Question, Response, Assessment } = require('../models');
 const { parseId } = require('../utils/validate');
 const engine = require('../services/viva.engine');
 const { generateQuestion, evaluateAnswer, ExaminerError } = require('../services/viva.service');
+const { queueAssessment } = require('../services/assessment.service');
 
 const MAX_ANSWER_CHARS = 3000;
 const LOCK_TIMEOUT_MS = 60 * 1000; // a lock older than this is treated as abandoned (server crashed mid-answer)
@@ -282,6 +283,11 @@ exports.answer = async (req, res, next) => {
       }
       await session.update(patch, { transaction: t });
 
+      // The viva is over: create the (pending) report record in the same transaction
+      if (!next) {
+        await Assessment.create({ viva_session_id: session.id, status: 'pending' }, { transaction: t });
+      }
+
       if (next) {
         newQuestion = await Question.create(
           {
@@ -297,6 +303,9 @@ exports.answer = async (req, res, next) => {
       }
     });
 
+    if (!next) queueAssessment(session.id); // build the report in the background
+
+    
     // The student only learns whether there is another question. Never the grade.
     res.json({
       completed: !next,
@@ -309,7 +318,7 @@ exports.answer = async (req, res, next) => {
     next(err);
   } finally {
     if (lockedId) {
-      await VivaSession.update({ busy_since: null }, { where: { id: lockedId } }).catch(() => {});
+      await VivaSession.update({ busy_since: null }, { where: { id: lockedId } }).catch(() => { });
     }
   }
 };
