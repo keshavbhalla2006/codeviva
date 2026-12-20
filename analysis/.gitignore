@@ -2,3 +2,11 @@
 __pycache__/
 *.pyc
 data/answers_clean.csv
+
+data/answers.csv
+data/llm_input.jsonl
+data/llm_scores.jsonl
+data/rating_sheet_*.csv
+data/disagreements.csv
+data/resolved.csv
+results/errors.csv
