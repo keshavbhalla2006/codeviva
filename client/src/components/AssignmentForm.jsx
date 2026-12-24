@@ -17,6 +17,7 @@ export default function AssignmentForm({ mode = 'create', initial, onSubmit, onC
     submission_mode: initial?.submission_mode || 'editor',
     language: initial?.language || 'java',
     max_questions: initial?.max_questions ?? 6,
+    viva_mode: initial?.viva_mode || 'text',
     test_cases: initial?.test_cases?.length ? initial.test_cases : [],
   });
   const [error, setError] = useState('');
@@ -46,6 +47,7 @@ export default function AssignmentForm({ mode = 'create', initial, onSubmit, onC
       description: form.description,
       requirements: form.requirements,
       max_questions: max,
+      viva_mode: form.viva_mode,
       deadline: form.deadline ? new Date(form.deadline).toISOString() : null,
     };
     if (isCode) payload.test_cases = test_cases;
@@ -126,6 +128,23 @@ export default function AssignmentForm({ mode = 'create', initial, onSubmit, onC
           <input id="max_questions" type="number" min={3} max={15} value={form.max_questions} onChange={set('max_questions')} className={inputClass} />
         </Field>
       </div>
+
+      <label className="flex items-start gap-3 text-sm">
+        <input
+          type="checkbox"
+          checked={form.viva_mode === 'voice'}
+          onChange={(e) => setForm((f) => ({ ...f, viva_mode: e.target.checked ? 'voice' : 'text' }))}
+          className="mt-1 accent-tick"
+        />
+        <span>
+          <span className="font-bold">Let students answer by voice</span>
+          <br />
+          <span className="text-ink-soft">
+            Students can have questions read aloud and dictate answers with their browser&apos;s speech recognition (Chrome or
+            Edge). They can still type, and they review the text before sending.
+          </span>
+        </span>
+      </label>
 
       {isCode && (
         <section>

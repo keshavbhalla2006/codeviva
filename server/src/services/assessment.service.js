@@ -45,6 +45,7 @@ RULES
 - If the questions asked do not give enough evidence for a dimension, use "score": null and say why in "evidence".
 - Stay consistent with the per-answer scores: a dimension supported only by weak answers cannot be high.
 - Do not penalise grammar, fluency or accent.
+- Answers marked "dictated" were spoken and transcribed by speech recognition. Do not penalise transcription errors.
 
 Return ONLY a JSON object:
 {
@@ -131,7 +132,7 @@ function buildPrompt(transcript, topics) {
   const body = transcript
     .map(
       (t) =>
-        `Q${t.n} [topic: ${t.topic}; type: ${t.type}; depth: ${t.depth}]\n` +
+        `Q${t.n} [topic: ${t.topic}; type: ${t.type}; depth: ${t.depth}${t.input_mode === 'voice' ? '; answer dictated' : ''}]\n` +
         `Question: ${neutralise(t.question)}\n` +
         `Student answer: <answer>${neutralise(t.answer.slice(0, ANSWER_CHARS_IN_PROMPT))}</answer>\n` +
         `Grader score: ${t.score} (${t.classification}). Grader note: ${neutralise(t.feedback || 'none')}`
@@ -197,6 +198,7 @@ async function loadTranscript(sessionId) {
       depth: q.depth,
       question: q.text,
       answer: q.Response.answer_text,
+      input_mode: q.Response.input_mode,
       score: q.Response.score,
       classification: q.Response.classification,
       feedback: q.Response.feedback,

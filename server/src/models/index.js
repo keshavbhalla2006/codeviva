@@ -88,6 +88,7 @@ const Response = sequelize.define('Response', {
   feedback: { type: DataTypes.TEXT },
   execution_match: { type: DataTypes.BOOLEAN }, // null when not verified
   evaluation: { type: DataTypes.JSON }, // points hit/missed, consistency check from the evaluator
+  input_mode: { type: DataTypes.ENUM('text', 'voice'), allowNull: false, defaultValue: 'text' }, // 'voice' = at least partly dictated
   answered_at: { type: DataTypes.DATE, defaultValue: DataTypes.NOW },
 });
 

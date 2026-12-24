@@ -49,6 +49,7 @@ async function buildView(session, role) {
           topic: q.topic,
           depth: q.depth,
           question_type: q.question_type,
+          input_mode: q.Response.input_mode,
           classification: q.Response.classification,
           score: q.Response.score,
           feedback: q.Response.feedback,
@@ -184,6 +185,12 @@ exports.answer = async (req, res, next) => {
       return res.status(400).json({ message: `Answer is too long (max ${MAX_ANSWER_CHARS} characters)` });
     }
 
+    const inputMode = req.body.input_mode === undefined ? 'text' : req.body.input_mode;
+    if (!['text', 'voice'].includes(inputMode)) return res.status(400).json({ message: 'input_mode must be text or voice' });
+    if (inputMode === 'voice' && loaded.Submission.Assignment.viva_mode !== 'voice') {
+      return res.status(400).json({ message: 'Voice answers are not enabled for this assignment' });
+    }
+
     // Take the lock: only one answer per session may be processed at a time (double click, two tabs).
     const [locked] = await VivaSession.update(
       { busy_since: new Date() },
@@ -227,6 +234,7 @@ exports.answer = async (req, res, next) => {
         question: pendingQuestion.text,
         answer,
         topic,
+        inputMode,
       });
       const classification = engine.scoreToClass(evaluation.score);
       evaluation.classification = classification;
@@ -263,6 +271,7 @@ exports.answer = async (req, res, next) => {
         {
           question_id: pendingQuestion.id,
           answer_text: answer,
+          input_mode: inputMode,
           classification: evaluation.classification,
           score: evaluation.score,
           feedback: evaluation.feedback,
@@ -305,7 +314,7 @@ exports.answer = async (req, res, next) => {
 
     if (!next) queueAssessment(session.id); // build the report in the background
 
-    
+
     // The student only learns whether there is another question. Never the grade.
     res.json({
       completed: !next,

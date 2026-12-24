@@ -8,7 +8,7 @@ const neutralise = (text) =>
   String(text).replace(/<\/?(submission|assignment|topic|previous|already_asked|answer|question)>/gi, '[tag removed]');
 
 // Any failure inside the AI examiner. The controller turns it into a "try again" response.
-class ExaminerError extends Error {}
+class ExaminerError extends Error { }
 
 const QUESTION_SYSTEM = `You are an examiner running an oral viva about a student's own submission.
 Ask exactly ONE question at a time, in plain spoken English, the way an examiner would say it aloud.
@@ -75,8 +75,7 @@ function excerptOf(submission) {
 // Returns the text of the next question.
 async function generateQuestion({ assignment, submission, topic, type, depth, previous, askedQuestions }) {
   const parts = [
-    `<assignment>\nTitle: ${neutralise(assignment.title)}\nType: ${assignment.submission_type}${
-      assignment.language ? ` (${assignment.language})` : ''
+    `<assignment>\nTitle: ${neutralise(assignment.title)}\nType: ${assignment.submission_type}${assignment.language ? ` (${assignment.language})` : ''
     }\n</assignment>`,
     `<topic>\nName: ${neutralise(topic.name)}\nWhy it matters: ${neutralise(topic.why_ask)}\nWhere it shows up: ${neutralise(
       topic.evidence
@@ -109,11 +108,16 @@ async function generateQuestion({ assignment, submission, topic, type, depth, pr
 
 // Returns { score, points_hit, points_missed, feedback, consistency, consistency_note }.
 // The strong/partial/weak label is derived from the score by the engine, not taken from the model.
-async function evaluateAnswer({ submission, question, answer, topic }) {
+async function evaluateAnswer({ submission, question, answer, topic, inputMode = 'text' }) {
+  // Spoken answers pass through speech recognition, which mishears technical words. Do not mark that down.
+  const dictation =
+    inputMode === 'voice'
+      ? '\nThe student DICTATED this answer with speech recognition. Ignore spelling, punctuation and obviously mis-heard words, and judge the meaning.\n'
+      : '';
   const user = `<topic>\n${neutralise(topic.name)}\n</topic>
 
 <question>\n${neutralise(question)}\n</question>
-
+${dictation}
 <answer>\n${neutralise(answer)}\n</answer>
 
 <submission>\n${excerptOf(submission)}\n</submission>

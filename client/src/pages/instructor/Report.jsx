@@ -48,7 +48,7 @@ export default function Report() {
   // While the report is being written, check again every 3 seconds
   useEffect(() => {
     if (!report || report.report_status !== 'pending') return undefined;
-    const timer = setInterval(() => load().catch(() => {}), 3000);
+    const timer = setInterval(() => load().catch(() => { }), 3000);
     return () => clearInterval(timer);
   }, [report, load]);
 
@@ -193,6 +193,12 @@ export default function Report() {
 
         <section>
           <h2 className="mb-2 text-2xl">Transcript</h2>
+          {report.transcript.some((t) => t.input_mode === 'voice') && (
+            <p className="mb-3 text-sm text-ink-soft">
+              Answers marked Dictated were spoken and transcribed by the student&apos;s browser, so some spelling mistakes may come
+              from the transcription.
+            </p>
+          )}
           <ol className="space-y-4">
             {report.transcript.map((t) => (
               <li key={t.n} className="rounded-lg border border-rule bg-surface p-5">
@@ -203,6 +209,7 @@ export default function Report() {
                   <StatusPill status={CLASS_PILL[t.classification]} />
                   <span className="font-bold">{percent(t.score)}</span>
                   {t.consistency === 'inconsistent' && <StatusPill status={{ tone: 'warn', label: 'Inconsistent with submission' }} />}
+                  {t.input_mode === 'voice' && <StatusPill status={{ tone: 'info', label: 'Dictated' }} />}
                 </div>
                 <p className="font-serif text-lg">{t.question}</p>
                 <p className="mt-3 whitespace-pre-wrap rounded-md bg-paper px-4 py-3 text-sm">{t.answer}</p>

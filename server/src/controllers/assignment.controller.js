@@ -31,6 +31,11 @@ function validateAssignment(body, { partial = false } = {}) {
     }
   }
 
+  if (has('viva_mode')) {
+    if (!['text', 'voice'].includes(body.viva_mode)) return { error: 'viva_mode must be text or voice' };
+    data.viva_mode = body.viva_mode;
+  }
+
   if (has('max_questions')) {
     const n = Number(body.max_questions);
     if (!Number.isInteger(n) || n < 3 || n > 15) {
@@ -204,13 +209,13 @@ exports.listSubmissions = async (req, res, next) => {
       delete json.VivaSessions;
       json.viva = v
         ? {
-            session_id: v.id,
-            status: v.status,
-            completed_at: v.completed_at,
-            report_status: v.Assessment ? v.Assessment.status : null,
-            overall_score: v.Assessment ? v.Assessment.overall_score : null,
-            flag_count: v.Assessment && Array.isArray(v.Assessment.flags) ? v.Assessment.flags.length : 0,
-          }
+          session_id: v.id,
+          status: v.status,
+          completed_at: v.completed_at,
+          report_status: v.Assessment ? v.Assessment.status : null,
+          overall_score: v.Assessment ? v.Assessment.overall_score : null,
+          flag_count: v.Assessment && Array.isArray(v.Assessment.flags) ? v.Assessment.flags.length : 0,
+        }
         : null;
       return json;
     });
