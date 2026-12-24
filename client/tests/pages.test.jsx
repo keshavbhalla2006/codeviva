@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -9,7 +9,7 @@ vi.mock('../src/lib/api.js', () => {
   return {
     api,
     tokens: { get access() { return store.a || null; }, get refresh() { return store.r || null; }, set(a, r) { store.a = a; store.r = r; }, clear() { store.a = null; store.r = null; } },
-    setAuthFailureHandler: () => {},
+    setAuthFailureHandler: () => { },
     errorMessage: (e) => (e && e.response && e.response.data && e.response.data.message) || 'Something went wrong. Please try again.',
   };
 });
@@ -132,10 +132,14 @@ describe('instructor pages', () => {
     loginAs(instructor);
     routes = (url) => {
       if (url === '/api/assignments/3') return Promise.resolve({ data: { assignment: { id: 3, title: 'Stack', submission_type: 'code', language: 'java', max_questions: 5, deadline: null, description: 'D', requirements: 'R' } } });
-      if (url === '/api/assignments/3/submissions') return Promise.resolve({ data: { submissions: [
-        { id: 1, status: 'analyzed', test_pass_rate: 0.5, student: { name: 'Sam', email: 's@x.com' }, viva: { session_id: 9, status: 'completed', report_status: 'ready', overall_score: 0.83, flag_count: 2 } },
-        { id: 2, status: 'failed', test_pass_rate: null, student: { name: 'Pia', email: 'p@x.com' }, viva: null },
-      ] } });
+      if (url === '/api/assignments/3/submissions') return Promise.resolve({
+        data: {
+          submissions: [
+            { id: 1, status: 'analyzed', test_pass_rate: 0.5, student: { name: 'Sam', email: 's@x.com' }, viva: { session_id: 9, status: 'completed', report_status: 'ready', overall_score: 0.83, flag_count: 2 } },
+            { id: 2, status: 'failed', test_pass_rate: null, student: { name: 'Pia', email: 'p@x.com' }, viva: null },
+          ]
+        }
+      });
     };
     renderApp('/instructor/assignments/3');
     const row = (await screen.findByText('Sam')).closest('tr');
@@ -247,7 +251,7 @@ describe('viva chat (student)', () => {
     api.post.mockResolvedValueOnce({ data: { completed: false, question: q(2, 'What happens when pop is called on an empty stack?'), progress: { answered: 1, total: 3 } } });
     await user.type(screen.getByLabelText('Your answer'), 'It doubles the capacity.');
     await user.click(screen.getByRole('button', { name: 'Send answer' }));
-    expect(api.post).toHaveBeenLastCalledWith('/api/viva/1/answer', { answer: 'It doubles the capacity.' });
+    expect(api.post).toHaveBeenLastCalledWith('/api/viva/1/answer', { answer: 'It doubles the capacity.', input_mode: 'text' });
     expect(await screen.findByText('What happens when pop is called on an empty stack?')).toBeInTheDocument();
     expect(screen.getByText('It doubles the capacity.')).toBeInTheDocument(); // earlier exchange stays visible
     expect(screen.getByText('Question 2 of 3')).toBeInTheDocument();
@@ -282,11 +286,13 @@ describe('viva chat (student)', () => {
 
   it('resumes: earlier questions and answers are shown, with the pending question below', async () => {
     open();
-    api.post.mockResolvedValueOnce({ data: {
-      session: { id: 1, status: 'in_progress', answered: 2, total: 3 },
-      history: [{ order_index: 1, question: 'Q one text here?', answer: 'A one' }, { order_index: 2, question: 'Q two text here?', answer: 'A two' }],
-      pending_question: q(3, 'Q three text here?'),
-    } });
+    api.post.mockResolvedValueOnce({
+      data: {
+        session: { id: 1, status: 'in_progress', answered: 2, total: 3 },
+        history: [{ order_index: 1, question: 'Q one text here?', answer: 'A one' }, { order_index: 2, question: 'Q two text here?', answer: 'A two' }],
+        pending_question: q(3, 'Q three text here?'),
+      }
+    });
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Begin or resume viva' }));
     expect(await screen.findByText('Q three text here?')).toBeInTheDocument();
     expect(screen.getByText('A one')).toBeInTheDocument();
@@ -361,5 +367,148 @@ describe('instructor report', () => {
     expect(await screen.findByText(/Writing the report/)).toBeInTheDocument();
     expect(screen.queryByText('62%')).toBeNull();
     expect(screen.getByText('Transcript')).toBeInTheDocument();
+  });
+});
+
+describe('voice dictation (student)', () => {
+  const q = (n, text) => ({ id: n, order_index: n, text });
+  const voiceSubmission = { id: 7, status: 'analyzed', Assignment: { title: 'Stack', max_questions: 3, viva_mode: 'voice' } };
+
+  // A stand-in for the browser's speech recogniser: the test decides what "was heard"
+  class FakeRecognition {
+    constructor() { FakeRecognition.last = this; }
+    start() { this.started = true; }
+    stop() { if (this.onend) this.onend(); }
+    hear(text, isFinal = true) { this.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: text }], { isFinal })] }); }
+  }
+
+  const open = (submission = voiceSubmission) => {
+    loginAs(student);
+    routes = (url) => (url === '/api/submissions/7' ? Promise.resolve({ data: { submission } }) : Promise.reject(new Error('unmocked ' + url)));
+    renderApp('/student/viva/7');
+  };
+  const begin = async (user) => {
+    api.post.mockResolvedValueOnce({ data: { session: { id: 1, status: 'in_progress', answered: 0, total: 3 }, history: [], pending_question: q(1, 'Why does push resize the array?') } });
+    await user.click(await screen.findByRole('button', { name: 'Begin or resume viva' }));
+    await screen.findByText('Why does push resize the array?');
+  };
+
+  beforeEach(() => {
+    window.webkitSpeechRecognition = FakeRecognition;
+    window.speechSynthesis = { speak: vi.fn(), cancel: vi.fn() };
+    window.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
+    FakeRecognition.last = null;
+  });
+  afterEach(() => { delete window.webkitSpeechRecognition; delete window.speechSynthesis; delete window.SpeechSynthesisUtterance; });
+
+  it('shows no voice controls when the instructor did not enable voice', async () => {
+    open({ ...voiceSubmission, Assignment: { ...voiceSubmission.Assignment, viva_mode: 'text' } });
+    const user = userEvent.setup();
+    expect(screen.queryByText(/Voice is optional/)).toBeNull();
+    await begin(user);
+    expect(screen.queryByRole('button', { name: 'Dictate your answer' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Listen to the question' })).toBeNull();
+  });
+
+  it('dictation fills the answer box, is sent as voice, and a typed answer afterwards is sent as text', async () => {
+    open();
+    const user = userEvent.setup();
+    expect(await screen.findByText(/Voice is optional/)).toBeInTheDocument(); // privacy note on the intro screen
+    await begin(user);
+
+    await user.click(screen.getByRole('button', { name: 'Dictate your answer' }));
+    expect(FakeRecognition.last.started).toBe(true);
+    expect(screen.getByText(/Listening/)).toBeInTheDocument();
+    act(() => FakeRecognition.last.hear('it doubles the capacity '));
+    act(() => FakeRecognition.last.hear('so the cost averages out'));
+    expect(screen.getByLabelText('Your answer')).toHaveValue('it doubles the capacity so the cost averages out');
+    await user.click(screen.getByRole('button', { name: 'Stop dictating' }));
+    expect(screen.getByText(/mishear technical words/)).toBeInTheDocument();
+
+    api.post.mockResolvedValueOnce({ data: { completed: false, question: q(2, 'What happens when pop is called on an empty stack?'), progress: { answered: 1, total: 3 } } });
+    await user.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(api.post).toHaveBeenLastCalledWith('/api/viva/1/answer', { answer: 'it doubles the capacity so the cost averages out', input_mode: 'voice' });
+
+    await screen.findByText('What happens when pop is called on an empty stack?');
+    api.post.mockResolvedValueOnce({ data: { completed: true, question: null, progress: { answered: 3, total: 3 } } });
+    await user.type(screen.getByLabelText('Your answer'), 'It throws an exception.');
+    await user.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(api.post).toHaveBeenLastCalledWith('/api/viva/1/answer', { answer: 'It throws an exception.', input_mode: 'text' });
+  });
+
+  it('clearing the box after dictating makes the next answer a text answer', async () => {
+    open();
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole('button', { name: 'Dictate your answer' }));
+    act(() => FakeRecognition.last.hear('wrong words'));
+    await user.click(screen.getByRole('button', { name: 'Stop dictating' }));
+    await user.clear(screen.getByLabelText('Your answer'));
+    await user.type(screen.getByLabelText('Your answer'), 'typed instead');
+    api.post.mockResolvedValueOnce({ data: { completed: false, question: q(2, 'Second question text?'), progress: { answered: 1, total: 3 } } });
+    await user.click(screen.getByRole('button', { name: 'Send answer' }));
+    expect(api.post).toHaveBeenLastCalledWith('/api/viva/1/answer', { answer: 'typed instead', input_mode: 'text' });
+  });
+
+  it('explains a blocked microphone, and still lets the student type', async () => {
+    open();
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole('button', { name: 'Dictate your answer' }));
+    act(() => FakeRecognition.last.onerror({ error: 'not-allowed' }));
+    expect(screen.getByText(/Microphone access is blocked/)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Your answer'), 'typing works');
+    expect(screen.getByRole('button', { name: 'Send answer' })).toBeEnabled();
+  });
+
+  it('says so when the browser has no speech recognition', async () => {
+    delete window.webkitSpeechRecognition;
+    open();
+    await begin(userEvent.setup());
+    expect(screen.getByText(/Dictation is not available in this browser/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Dictate your answer' })).toBeNull();
+  });
+
+  it('reads the question aloud on request and when "read each new question" is on', async () => {
+    open();
+    const user = userEvent.setup();
+    await begin(user);
+    await user.click(screen.getByRole('button', { name: 'Listen to the question' }));
+    expect(window.speechSynthesis.speak).toHaveBeenCalledTimes(1);
+    expect(window.speechSynthesis.speak.mock.calls[0][0].text).toBe('Why does push resize the array?');
+
+    await user.click(screen.getByLabelText('Read each new question aloud'));
+    api.post.mockResolvedValueOnce({ data: { completed: false, question: q(2, 'Second question text?'), progress: { answered: 1, total: 3 } } });
+    await user.type(screen.getByLabelText('Your answer'), 'my answer');
+    await user.click(screen.getByRole('button', { name: 'Send answer' }));
+    await screen.findByText('Second question text?');
+    const spoken = window.speechSynthesis.speak.mock.calls.map(([u]) => u.text);
+    expect(spoken).toContain('Second question text?');
+  });
+});
+
+describe('voice settings and report badge', () => {
+  it('the assignment form sends the voice setting', async () => {
+    const onSubmit = vi.fn();
+    render(<AssignmentForm mode="create" onSubmit={onSubmit} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Title'), 'Voice test');
+    await user.click(screen.getByLabelText(/Let students answer by voice/));
+    await user.click(screen.getByRole('button', { name: 'Create assignment' }));
+    expect(onSubmit.mock.calls[0][0].viva_mode).toBe('voice');
+  });
+
+  it('the report marks dictated answers', async () => {
+    loginAs(instructor);
+    const report = {
+      notice: 'Advisory.', report_status: 'pending', report_error: null, student: { name: 'Sam', email: 's@x.com' },
+      assignment: { id: 3, title: 'Stack', submission_type: 'code', language: 'java' }, submission: { id: 7 },
+      session: { id: 9, completed_at: '2030-01-01T10:00:00.000Z', answered: 1, total: 1 }, topics: [],
+      transcript: [{ n: 1, topic: 'T', type: 'base', depth: 1, question: 'Q?', answer: 'spoken words', score: 0.9, classification: 'strong', feedback: '', consistency: 'consistent', consistency_note: '', input_mode: 'voice' }],
+    };
+    routes = (url) => (url === '/api/reports/9' ? Promise.resolve({ data: { report } }) : Promise.reject(new Error('unmocked')));
+    renderApp('/instructor/reports/9');
+    expect(await screen.findByText('Dictated')).toBeInTheDocument();
+    expect(screen.getByText(/spoken and transcribed by the student's browser/)).toBeInTheDocument();
   });
 });

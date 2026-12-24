@@ -1,4 +1,4 @@
-jest.mock('../src/services/llm.service', () => ({ callLLM: jest.fn(), LLMError: class extends Error {} }));
+jest.mock('../src/services/llm.service', () => ({ callLLM: jest.fn(), LLMError: class extends Error { } }));
 const request = require('supertest');
 const { callLLM } = require('../src/services/llm.service');
 const { app, models, resetDb, makeUser, auth, waitFor, fakeLLM } = require('./helpers');
@@ -64,6 +64,7 @@ describe('assignments and submissions: who can see and do what', () => {
     expect((await request(app).post('/api/assignments').set(auth(stu1.token)).send(body)).status).toBe(403);
     expect((await request(app).post('/api/assignments').set(auth(inst1.token)).send({ ...body, language: 'cobol' })).status).toBe(400);
     expect((await request(app).post('/api/assignments').set(auth(inst1.token)).send({ ...body, max_questions: 99 })).status).toBe(400);
+    expect((await request(app).post('/api/assignments').set(auth(inst1.token)).send({ ...body, viva_mode: 'telepathy' })).status).toBe(400);
     const ok = await request(app).post('/api/assignments').set(auth(inst1.token)).send(body);
     expect(ok.status).toBe(201);
     assignmentId = ok.body.assignment.id;

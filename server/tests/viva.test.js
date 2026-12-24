@@ -6,9 +6,9 @@ const { app, models, resetDb, makeUser, auth, waitFor, fakeLLM } = require('./he
 let inst; let otherInst; let stu; let otherStu; let assignmentId;
 
 // Creates a student with an analysed submission and returns { student, submissionId }
-async function studentWithSubmission(name, content = 'class Stack {}') {
+async function studentWithSubmission(name, content = 'class Stack {}', forAssignment = assignmentId) {
   const student = await makeUser('student', name);
-  const res = await request(app).post(`/api/assignments/${assignmentId}/submissions`).set(auth(student.token)).send({ content });
+  const res = await request(app).post(`/api/assignments/${forAssignment}/submissions`).set(auth(student.token)).send({ content });
   const submissionId = res.body.submission.id;
   await waitFor(async () => ['analyzed', 'failed'].includes((await models.Submission.findByPk(submissionId)).status));
   return { student, submissionId };
@@ -201,5 +201,58 @@ describe('finishing a viva and the report', () => {
     expect((await request(app).post(`/api/reports/${id}/regenerate`).set(auth(inst.token))).status).toBe(202);
     await reportReady(id);
     expect((await request(app).get(`/api/reports/${id}`).set(auth(inst.token))).body.report.report_status).toBe('ready');
+  });
+});
+
+
+describe('voice dictation', () => {
+  let voiceAssignmentId;
+  const gradingPrompts = () => callLLM.mock.calls.map(([a]) => a).filter((a) => a.system.includes('grade ONE answer')).map((a) => a.user);
+
+  beforeAll(async () => {
+    const a = await request(app).post('/api/assignments').set(auth(inst.token)).send({ title: 'Voice', language: 'java', max_questions: 3, viva_mode: 'voice' });
+    voiceAssignmentId = a.body.assignment.id;
+    expect(a.body.assignment.viva_mode).toBe('voice');
+  });
+
+  test('voice answers are refused when the assignment does not allow them, and nothing is saved', async () => {
+    const { student, submissionId } = await studentWithSubmission('Text Only Case');
+    const sessionId = (await start(student, submissionId)).body.session.id;
+    const res = await request(app).post(`/api/viva/${sessionId}/answer`).set(auth(student.token)).send({ answer: 'STRONG spoken', input_mode: 'voice' });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toMatch(/not enabled/);
+    expect((await instructorView(sessionId)).body.session.answered).toBe(0);
+  });
+
+  test('an unknown input_mode is refused; leaving it out means text', async () => {
+    const { student, submissionId } = await studentWithSubmission('Mode Case');
+    const sessionId = (await start(student, submissionId)).body.session.id;
+    const bad = await request(app).post(`/api/viva/${sessionId}/answer`).set(auth(student.token)).send({ answer: 'STRONG x', input_mode: 'telepathy' });
+    expect(bad.status).toBe(400);
+    expect((await answer(student, sessionId, 'STRONG typed')).status).toBe(200);
+    expect((await instructorView(sessionId)).body.history[0].input_mode).toBe('text');
+  });
+
+  test('dictated answers are stored, the grader is told, and the report shows which answers were dictated', async () => {
+    const { student, submissionId } = await studentWithSubmission('Voice Case', 'class Stack {}', voiceAssignmentId);
+    const sessionId = (await start(student, submissionId)).body.session.id;
+    const send = (text, mode) => request(app).post(`/api/viva/${sessionId}/answer`).set(auth(student.token)).send({ answer: text, input_mode: mode });
+
+    expect((await send('STRONG spoken one', 'voice')).status).toBe(200);
+    expect(gradingPrompts().pop()).toMatch(/DICTATED/);
+    expect((await send('STRONG typed two', 'text')).status).toBe(200);
+    expect(gradingPrompts().pop()).not.toMatch(/DICTATED/);
+    expect((await send('STRONG spoken three', 'voice')).status).toBe(200);
+
+    expect((await instructorView(sessionId)).body.history.map((h) => h.input_mode)).toEqual(['voice', 'text', 'voice']);
+    const studentView = await request(app).get(`/api/viva/${sessionId}`).set(auth(student.token));
+    expect(Object.keys(studentView.body.history[0]).sort()).toEqual(['answer', 'order_index', 'question']); // still no extras for students
+
+    await reportReady(sessionId);
+    const report = (await request(app).get(`/api/reports/${sessionId}`).set(auth(inst.token))).body.report;
+    expect(report.transcript.map((t) => t.input_mode)).toEqual(['voice', 'text', 'voice']);
+    const reportCall = callLLM.mock.calls.map(([a]) => a).filter((a) => a.system.includes('completed oral viva')).pop();
+    expect(reportCall.user).toMatch(/answer dictated/);
+    expect(reportCall.system).toMatch(/Do not penalise transcription errors/);
   });
 });
